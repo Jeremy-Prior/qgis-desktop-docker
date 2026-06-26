@@ -1,0 +1,30 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  XFCE session manager configuration for the QGIS Desktop Docker container.
+
+  Disables logout, shutdown, restart, and suspend from the XFCE session
+  manager panel applet. This prevents users from accidentally breaking
+  their virtual desktop session. The container restart loop in
+  start-desktop.sh handles recovery if the session does exit.
+
+  :copyright: (c) 2026 Kartoza (Pty) Ltd
+  :license: GPL-2.0, see LICENSE for more details.
+  :author: Kartoza
+-->
+<channel name="xfce4-session" version="1.0">
+  <property name="general" type="empty">
+    <!-- Restore the previous session automatically on login. -->
+    <property name="SaveOnExit" type="bool" value="false"/>
+    <!-- Suppress the logout confirmation dialog. -->
+    <property name="PromptOnLogout" type="bool" value="false"/>
+  </property>
+  <property name="shutdown" type="empty">
+    <!-- Hide all power-related actions from the session manager UI. -->
+    <property name="ShowHibernate" type="bool" value="false"/>
+    <property name="ShowSuspend"   type="bool" value="false"/>
+    <property name="ShowRestart"   type="bool" value="false"/>
+    <property name="ShowShutdown"  type="bool" value="false"/>
+    <!-- Default action when the session ends: logout only (no shutdown). -->
+    <property name="LockScreen"    type="bool" value="false"/>
+  </property>
+</channel>

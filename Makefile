@@ -1,11 +1,12 @@
-.PHONY: help build-docker run stop summary clean
+.PHONY: help build-docker run stop summary clean \
+        user-add user-remove user-start user-stop user-list
 
 IMAGE_NAME := nix-xfce-kasm
 IMAGE_TAG := latest
 
 help: ## Show this help
 	@grep -E '^[a-zA-Z_-]+:.*?## .*$$' $(MAKEFILE_LIST) | sort | \
-		awk 'BEGIN {FS = ":.*?## "}; {printf "  \033[36m%-20s\033[0m %s\n", $$1, $$2}'
+		awk 'BEGIN {FS = ":.*?## "}; {printf "  \033[36m%-22s\033[0m %s\n", $$1, $$2}'
 
 build-docker: ## Build the Docker image using Nix
 	@echo "Building Docker image..."
@@ -39,6 +40,29 @@ compose-up: ## Start with docker-compose
 
 compose-down: ## Stop docker-compose
 	docker compose down
+
+# ── Per-user container management ──────────────────────────────────────────
+
+user-add: ## Add a user container: make user-add USER=alice PORT=8443 PW=secret
+	@test -n "$(USER)"  || (echo "ERROR: USER is required.  Example: make user-add USER=alice PORT=8443 PW=secret" && exit 1)
+	@test -n "$(PORT)"  || (echo "ERROR: PORT is required.  Example: make user-add USER=alice PORT=8443 PW=secret" && exit 1)
+	@test -n "$(PW)"    || (echo "ERROR: PW is required.    Example: make user-add USER=alice PORT=8443 PW=secret" && exit 1)
+	./manage-users.sh add "$(USER)" "$(PORT)" "$(PW)"
+
+user-remove: ## Remove a user container: make user-remove USER=alice
+	@test -n "$(USER)" || (echo "ERROR: USER is required.  Example: make user-remove USER=alice" && exit 1)
+	./manage-users.sh remove "$(USER)"
+
+user-start: ## Start a stopped user container: make user-start USER=alice
+	@test -n "$(USER)" || (echo "ERROR: USER is required.  Example: make user-start USER=alice" && exit 1)
+	./manage-users.sh start "$(USER)"
+
+user-stop: ## Stop a running user container: make user-stop USER=alice
+	@test -n "$(USER)" || (echo "ERROR: USER is required.  Example: make user-stop USER=alice" && exit 1)
+	./manage-users.sh stop "$(USER)"
+
+user-list: ## List all QGIS user containers and their status
+	./manage-users.sh list
 
 clean: ## Remove built artifacts
 	rm -f result build-summary.md sbom.txt sbom.spdx.json cve-scan.json

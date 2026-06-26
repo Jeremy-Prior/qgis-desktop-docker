@@ -99,6 +99,9 @@
             # Wallpaper config (system-wide default so xfconfd picks it up)
             cp ${./config/xfce4/xfconf/xfce-perchannel-xml/xfce4-desktop.xml} ./etc/xdg/xfce4/xfconf/xfce-perchannel-xml/xfce4-desktop.xml
 
+            # Session manager config: disables logout/shutdown/suspend from the XFCE UI
+            cp ${./config/xfce4/xfconf/xfce-perchannel-xml/xfce4-session.xml} ./etc/xdg/xfce4/xfconf/xfce-perchannel-xml/xfce4-session.xml
+
             # Deploy wallpaper
             mkdir -p ./usr/share
             cp ${./resources/wallpaper.png} ./usr/share/wallpaper.png

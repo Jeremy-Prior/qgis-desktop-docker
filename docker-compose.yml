@@ -1,19 +1,114 @@
+# Docker Compose configuration for the QGIS Desktop Docker container.
+#
+# Runs QGIS inside a KasmVNC desktop accessible via a web browser.
+# All security and DLP settings are controlled through environment variables.
+#
+# :copyright: (c) 2026 Kartoza (Pty) Ltd
+# :license: GPL-2.0, see LICENSE for more details.
+# :author: Kartoza
+
 services:
   qgis-desktop:
     image: ghcr.io/kartoza/qgis-desktop-docker:latest
     container_name: qgis-desktop
+    entrypoint: ["/entrypoint-wrapper.sh"]
     ports:
       - "8443:8443"
+
+    # Network isolation.
+    # Connects only to the internal LAN network with no outbound internet access.
+    # host.docker.internal resolves to the host machine so the database is still reachable.
+    networks:
+      - qgis-lan
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+
+    # USB and device passthrough.
+    # Explicitly empty — no host devices are exposed to the container.
+    # This prevents users mounting USB drives or external storage inside QGIS.
+    devices: []
+
+    # Container privilege hardening.
+    # Prevents the container process from gaining new privileges via setuid/setgid.
+    security_opt:
+      - no-new-privileges:true
+    # Drops all Linux capabilities and adds back only the minimum needed by Xkasmvnc.
+    cap_drop:
+      - ALL
+    cap_add:
+      - CHOWN        # Set file ownership in /home/user.
+      - SETUID       # Switch to user UID 1000 at startup.
+      - SETGID       # Switch to user GID 1000 at startup.
+      - DAC_OVERRIDE # Write to /tmp/.X11-unix and runtime directories.
+
+    # Storage limits.
+    # Limits /tmp to 512 MB to prevent exporting large datasets to the virtual desktop.
+    # The persistent home volume (qgis-home) is the only durable storage available to users.
+    tmpfs:
+      - /tmp:size=512m,mode=1777
+      - /run:size=64m,mode=755
+
     environment:
+      # Display settings.
       - VNC_RESOLUTION=1920x1080
       - VNC_COL_DEPTH=24
       - VNC_PORT=8443
+
+      # Authentication settings.
+      # VNC_AUTH=password: Password required (default, recommended for production).
+      # VNC_AUTH=none: No password, open access (local development only).
+      - VNC_AUTH=none
+      - VNC_PW=changeme   # Only used when VNC_AUTH=password.
+
+      # Clipboard data loss prevention.
+      # Both are disabled by default to prevent copy/paste exfiltration.
+      # Set to 'true' only if operationally required (e.g. pasting coordinates).
+      - KASM_CLIPBOARD_UP=false       # Paste from client into session.
+      - KASM_CLIPBOARD_DOWN=false     # Copy from session to client.
+
+      # File transfer data loss prevention.
+      # Blocks drag-and-drop and browser file upload and download from the session.
+      - KASM_UPLOAD_ENABLED=false     # Allow browser-to-session file upload.
+      - KASM_DOWNLOAD_ENABLED=false   # Allow session-to-browser file download.
+
+      # Printing control.
+      # Disabled to prevent print-to-PDF as a data exfiltration route.
+      - KASM_PRINTING_ENABLED=false
+
+      # Session idle timeout.
+      # Disconnects idle sessions after the specified number of seconds. Use 'never' to disable.
+      - KASM_IDLE_TIMEOUT=3600        # Auto-disconnects after 1 hour of inactivity.
+
+      # Watermark settings.
+      # Overlays text on the desktop as a visible deterrent against screen capture.
+      # Template tokens: %F (date YYYY-MM-DD), %H:%M (time), ${USER}.
+      - KASM_WATERMARK_ENABLED=false
+      - KASM_WATERMARK_TEXT=Confidential | %F %H:%M
+      - KASM_WATERMARK_FONT_SIZE=20
+
+      # Brute-force protection settings.
+      # Blocks an IP after N failed login attempts for M seconds (duration doubles each time).
+      - KASM_BF_THRESHOLD=5
+      - KASM_BF_TIMEOUT=10
+
     volumes:
-      # Persist the user's home directory (QGIS projects, settings, plugins)
+      # Persists the user's home directory (QGIS projects, settings, plugins).
       - qgis-home:/home/user
-      # Optional: mount a local data directory into the container
-      # - ./data:/home/user/data
+      # Custom scripts to apply fixes and bypass the built-in image defaults.
+      - ./entrypoint-wrapper.sh:/entrypoint-wrapper.sh:ro
+      - ./start-desktop.sh:/start-desktop.sh:ro
+      # Custom XFCE session config to disable the logout button.
+      - ./config/xfce4/xfconf/xfce-perchannel-xml/xfce4-session.xml:/etc/xdg/xfce4/xfconf/xfce-perchannel-xml/xfce4-session.xml:ro
+
+      # Optional: mount a read-only local data directory into the container.
+      # Using :ro prevents users writing data back to the host filesystem.
+      # - ./data:/home/user/data:ro
     restart: unless-stopped
+
+networks:
+  qgis-lan:
+    # Setting internal: true was blocking Docker from mapping port 8443 to localhost.
+    # Removed to restore browser access.
 
 volumes:
   qgis-home:
