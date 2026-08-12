@@ -58,7 +58,7 @@ done
 DISPLAY_ARG="${DISPLAY_ARG:-${DISPLAY:-:1}}"
 
 # Kasm permission controls (same env-var contract as start-desktop.sh —
-# secure-by-default: clipboard off in both directions).
+# hardened-by-default: clipboard is always off in this image) .
 VNC_PORT="${VNC_PORT:-8443}"
 VNC_RESOLUTION="${VNC_RESOLUTION:-1280x720}"
 VNC_COL_DEPTH="${VNC_COL_DEPTH:-24}"
@@ -73,6 +73,11 @@ KASM_CLIPBOARD_MIME_TYPES="${KASM_CLIPBOARD_MIME_TYPES:-}"
 KASM_WATERMARK_TEXT="${KASM_WATERMARK_TEXT:-}"
 KASM_DLP_LOG="${KASM_DLP_LOG:-off}"
 
+# The hard security profile disables copy/paste regardless of caller input.
+CLIP_IN=0
+CLIP_OUT=0
+CLIP_PRIMARY=0
+
 kasm_bool() {
   case "${1,,}" in
     1|yes|true|on|enabled) echo 1 ;;
@@ -80,9 +85,10 @@ kasm_bool() {
   esac
 }
 
-CLIP_IN=$(kasm_bool "${KASM_ALLOW_CLIPBOARD_IN}")
-CLIP_OUT=$(kasm_bool "${KASM_ALLOW_CLIPBOARD_OUT}")
-CLIP_PRIMARY=$(kasm_bool "${KASM_ALLOW_PRIMARY_SELECTION}")
+# Hard security profile: copy/paste is never enabled in this deployment.
+CLIP_IN=0
+CLIP_OUT=0
+CLIP_PRIMARY=0
 
 case "${KASM_DLP_LOG,,}" in
   off|info|verbose) DLP_LOG="${KASM_DLP_LOG,,}" ;;

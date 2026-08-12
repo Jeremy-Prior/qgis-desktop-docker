@@ -120,9 +120,16 @@ volumes:
 ## Kasm permission controls
 
 The container ships with KasmVNC's data-loss-prevention knobs wired to environment
-variables. Defaults are **restrictive** — clipboard sharing is disabled in both
-directions until you explicitly enable it. Boolean values accept
-`1`, `yes`, `true`, `on`, or `enabled`; anything else counts as off.
+variables. This image enforces a **hardened security profile**: clipboard sharing is
+blocked in both directions and the runtime ignores any attempt to re-enable it.
+Boolean values accept `1`, `yes`, `true`, `on`, or `enabled`; anything else counts as off.
+
+> **Hard policy:** the desktop is configured to force `-SendCutText 0`, `-AcceptCutText 0`, and `-SendPrimary 0` regardless of env input. Copy/paste is intentionally never available in this deployment profile.
+
+### USB device blocking
+
+The desktop does not expose host USB devices by default. The container removes any
+USB nodes under `/dev/bus/usb` before launch so that KasmVNC cannot register USB storage or other devices from inside the session. This is a deliberate lockdown measure for data-exfiltration prevention.
 
 | Variable | Default | Xkasmvnc flag | Effect |
 |----------|---------|---------------|--------|
@@ -173,6 +180,25 @@ upload/download feature — that lives in the (commercial) Kasm Workspaces
 platform. If you need to block file transfer, put the container behind a
 reverse proxy and drop the upload/download endpoints there, or drop the
 container's outbound network with `--network none`.
+
+## Multiple users
+
+This image supports multiple real Linux users in the same container when you enable the
+LightDM greeter. Use `KASM_AUTH_MODE=greeter` and provide users via `KASM_USERS` or
+`KASM_USERS_FILE`:
+
+```bash
+docker run --rm -p 8443:8443 --cap-add=NET_ADMIN \
+  -e KASM_AUTH_MODE=greeter \
+  -e KASM_USERS='alice:hunter2,bob:correct-horse-battery-staple' \
+  ghcr.io/kartoza/qgis-desktop-docker:latest
+```
+
+Then open http://localhost:8443 and sign in as `alice` or `bob`. Each user gets their own
+Linux account and `/home/<user>` directory. After finishing a session, choose **Log Out**
+in XFCE and the desktop returns to the LightDM login screen so the next user can sign in on the same browser tab without closing it.
+
+This is the intended multi-user pattern for staff sharing one server. It is not one container per person; it is one hardened container with multiple distinct user accounts.
 
 ## Egress network lockdown
 

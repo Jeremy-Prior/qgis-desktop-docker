@@ -146,6 +146,18 @@ else
   echo "      Container has unrestricted network access."
 fi
 
+# Block USB registration for the session. In the standalone KasmVNC mode used
+# here, host USB devices are never mounted by default; if any USB nodes were
+# injected via docker --device, remove them before Xkasmvnc starts so they cannot
+# be registered from inside the desktop.
+if [ -d /dev/bus/usb ]; then
+  find /dev/bus/usb -mindepth 1 -maxdepth 2 -exec rm -f {} + 2>/dev/null || true
+  chmod 000 /dev/bus/usb 2>/dev/null || true
+  echo "USB passthrough: BLOCKED (USB device nodes removed from /dev/bus/usb)"
+else
+  echo "USB passthrough: BLOCKED (no USB device nodes exposed)"
+fi
+
 # Prepare /tmp/.X11-unix with the ownership/mode the X server expects.
 # When start-desktop runs as uid 1000 and creates this dir itself, Xkasmvnc
 # logs "_XSERVTransmkdir: Owner of /tmp/.X11-unix should be set to root"

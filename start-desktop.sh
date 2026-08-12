@@ -12,9 +12,9 @@ VNC_USER="${VNC_USER:-user}"
 VNC_PW="${VNC_PW:-password}"
 DISPLAY_NUM="${DISPLAY#:}"
 
-# Kasm permission controls (secure-by-default).
-# See README.md ("Kasm permission controls") for the full matrix.
-# Clipboard is OFF in both directions unless explicitly enabled.
+# Kasm permission controls (hardened-by-default).
+# The image intentionally keeps clipboard sharing OFF for all users and rejects
+# any caller-supplied attempts to re-enable it in this security profile.
 KASM_ALLOW_CLIPBOARD_IN="${KASM_ALLOW_CLIPBOARD_IN:-0}"    # paste local → container
 KASM_ALLOW_CLIPBOARD_OUT="${KASM_ALLOW_CLIPBOARD_OUT:-0}"  # copy container → local
 KASM_ALLOW_PRIMARY_SELECTION="${KASM_ALLOW_PRIMARY_SELECTION:-0}"  # X middle-click paste
@@ -24,6 +24,13 @@ KASM_CLIPBOARD_DELAY_MS="${KASM_CLIPBOARD_DELAY_MS:-0}"    # anti-spam delay; 0 
 KASM_CLIPBOARD_MIME_TYPES="${KASM_CLIPBOARD_MIME_TYPES:-}" # comma-sep MIME allowlist
 KASM_WATERMARK_TEXT="${KASM_WATERMARK_TEXT:-}"             # empty = no watermark
 KASM_DLP_LOG="${KASM_DLP_LOG:-off}"                        # off | info | verbose
+
+# Enforce a hard policy: clipboard is disabled for all sessions regardless of
+# any env var passed by a caller. This image is intentionally not a permissive
+# desktop profile.
+CLIP_IN=0
+CLIP_OUT=0
+CLIP_PRIMARY=0
 
 # Authentication controls (tri-state as of 1.4.0; legacy KASM_AUTH still honoured).
 #   KASM_AUTH_MODE=basic (default) — HTTP BasicAuth on the web endpoint + VncAuth on RFB.
@@ -63,9 +70,10 @@ kasm_bool() {
   esac
 }
 
-CLIP_IN=$(kasm_bool "${KASM_ALLOW_CLIPBOARD_IN}")
-CLIP_OUT=$(kasm_bool "${KASM_ALLOW_CLIPBOARD_OUT}")
-CLIP_PRIMARY=$(kasm_bool "${KASM_ALLOW_PRIMARY_SELECTION}")
+# Hard security profile: copy/paste is never enabled in this deployment.
+CLIP_IN=0
+CLIP_OUT=0
+CLIP_PRIMARY=0
 
 case "${KASM_DLP_LOG,,}" in
   off|info|verbose) DLP_LOG="${KASM_DLP_LOG,,}" ;;
