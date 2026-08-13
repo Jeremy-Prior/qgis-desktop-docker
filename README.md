@@ -18,16 +18,11 @@ A fully reproducible, Nix-built Docker image that runs [QGIS](https://qgis.org) 
 
 ## Quick Start
 
-### Pull from GHCR
-
-> **Note:** If the package is private, authenticate first: `echo $GITHUB_TOKEN | docker login ghcr.io -u USERNAME --password-stdin`
-
-```bash
-docker pull ghcr.io/kartoza/qgis-desktop-docker:latest
-docker run --rm -p 8443:8443 ghcr.io/kartoza/qgis-desktop-docker:latest
-```
-
-Open [http://localhost:8443](http://localhost:8443) in your browser.
+The `ghcr.io/kartoza/qgis-desktop-docker` package is **private**. This is
+intentional -- the desktop is meant to be deployed once by whoever stands up
+the stack (via the Docker Compose workflow below), not pulled individually by
+each end user. Client staff only ever receive a browser URL; they never need
+a GitHub account or a personal access token.
 
 ### Using Docker Compose
 
@@ -35,6 +30,23 @@ Open [http://localhost:8443](http://localhost:8443) in your browser.
 curl -O https://raw.githubusercontent.com/kartoza/qgis-desktop-docker/main/docker-compose.yml
 docker compose up -d
 ```
+
+If `docker compose` reports `unauthorized` pulling the image, the machine
+doing the deploy needs a one-time GHCR login (done once by whoever operates
+the stack, not by each user):
+
+```bash
+echo $GITHUB_TOKEN | docker login ghcr.io -u USERNAME --password-stdin
+```
+
+### Pull from GHCR directly
+
+```bash
+docker pull ghcr.io/kartoza/qgis-desktop-docker:latest
+docker run --rm -p 8443:8443 ghcr.io/kartoza/qgis-desktop-docker:latest
+```
+
+Open [http://localhost:8443](http://localhost:8443) in your browser.
 
 ## Usage Examples
 
@@ -259,6 +271,68 @@ hangs and times out.
 - The filter runs inside the container's network namespace, so it does not
   restrict traffic between multiple containers on a shared Docker network
   unless each container has its own filter.
+
+## Distribution and pulling the image
+
+The official quick-start `docker pull ghcr.io/kartoza/qgis-desktop-docker:latest` may require authentication depending on the image visibility on GHCR. If you see an `unauthorized` error, either authenticate against GitHub Container Registry or build the image locally.
+
+To authenticate (one-time per machine):
+
+```bash
+echo $GITHUB_TOKEN | docker login ghcr.io -u YOUR_GITHUB_USERNAME --password-stdin
+```
+
+If you cannot or should not expect end users to authenticate against GHCR, build and load the image locally instead (no registry access required):
+
+```bash
+git clone https://github.com/kartoza/qgis-desktop-docker.git
+cd qgis-desktop-docker
+nix run .#build-docker
+nix store cat $(nix build .#docker --print-out-paths) | docker load
+```
+
+Or use the `Makefile` targets: `make build-docker` then `make run`.
+
+## Egress firewall and database connectivity
+
+This image enables an outbound (egress) firewall by default and fails closed. When deploying alongside the Injecta Analytics stack, allow the database host in `KASM_EGRESS_ALLOW` or attach the desktop container to the same Docker network as the database.
+
+Recommended deployment for local stacks where the DB is another Compose service:
+
+1. Create or use the same Docker network as the database stack (example name: `project_gis-stack`).
+2. Start the desktop container on that network and set the allowlist to the database service name:
+
+```bash
+docker run --rm -p 8443:8443 --network project_gis-stack --cap-add=NET_ADMIN \
+  -e KASM_EGRESS_LOCKDOWN=1 -e KASM_EGRESS_ALLOW=db \
+  ghcr.io/kartoza/qgis-desktop-docker:latest
+```
+
+This preserves the locked-down default while permitting the required DB connection by service name `db`.
+
+## Troubleshooting from the host (image intentionally minimal)
+
+The Nix-built desktop image purposefully omits common diagnostic binaries (ping, getent, nc) to reduce its attack surface. For network or DNS debugging use host-side containers attached to the target network so you have standard tooling available.
+
+Examples (run from the host):
+
+```bash
+# Inspect the Docker network
+docker network ls
+docker network inspect project_gis-stack
+
+# Run a short-lived Alpine container on the same network to test DNS and TCP
+docker run --rm --network project_gis-stack alpine:3.18 sh -c "apk add --no-cache bind-tools >/dev/null 2>&1 || true; nslookup db || echo 'nslookup failed'"
+
+# Test TCP connectivity to the DB service (Postgres default port inside the network)
+docker run --rm --network project_gis-stack alpine:3.18 sh -c "apk add --no-cache socat >/dev/null 2>&1 || true; echo >/dev/tcp/db/5432 && echo 'open' || echo 'closed'"
+
+# List home directories inside the running desktop container
+docker exec -it qgis-desktop ls -la /home || true
+```
+
+Note: some minimal images lack `apk` and package installation may fail on very restricted environments; choose an image available on your host cluster if necessary (BusyBox, Debian slim, etc.).
+
 
 ## Endpoints
 

@@ -58,6 +58,45 @@ Inside the desktop `psql -h db.internal ...` works;
 For a full worked example with a co-located PostGIS container see
 [Analyst locked-down session](../scenarios/analyst-locked-down.md).
 
+## Connecting to a database in another compose stack
+
+If the database lives in a *different* `docker compose` project (e.g. an
+`InjectaAnalytics`-style stack deployed separately) rather than a sibling
+service in this same compose file, pick one:
+
+- **Shared Docker network (preferred).** Attach both stacks to one external
+  network and allow the DB by its service name:
+
+    ```yaml
+    services:
+      qgis-desktop:
+        environment:
+          - KASM_EGRESS_ALLOW=db
+        networks:
+          - shared_net
+    networks:
+      shared_net:
+        external: true
+        name: project_gis-stack   # the other stack's network name
+    ```
+
+    Survives IP changes and container restarts; this is the same pattern
+    used in the analyst scenario above.
+
+- **`host.docker.internal` (Docker Desktop / Windows, WSL2).** If the two
+  stacks aren't on a shared network, Docker Desktop exposes the Windows/WSL2
+  host at a fixed alias:
+
+    ```bash
+    -e KASM_EGRESS_ALLOW=host.docker.internal
+    ```
+
+    Then connect from inside the desktop using `host.docker.internal` and
+    the DB's *host-published* port (e.g. `25432`), not the container's
+    internal port. This only works with Docker Desktop's built-in DNS alias
+    — plain Docker Engine on Linux has no `host.docker.internal` unless you
+    add `extra_hosts: ["host.docker.internal:host-gateway"]`.
+
 ## Caveats
 
 !!! warning "Hostnames resolved once"
