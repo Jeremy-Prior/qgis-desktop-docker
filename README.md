@@ -28,10 +28,14 @@ A fully reproducible, Nix-built Docker image that runs [QGIS](https://qgis.org) 
 
 ```bash
 docker pull ghcr.io/kartoza/qgis-desktop-docker:ltr
-docker run --rm -p 8443:8443 ghcr.io/kartoza/qgis-desktop-docker:ltr
+docker run --rm -p 8443:8443 --cap-add=NET_ADMIN \
+  -e QGIS_DESKTOP_AUTH_MODE=greeter \
+  -e QGIS_DESKTOP_USERS='user:password,user_1:password' \
+  ghcr.io/kartoza/qgis-desktop-docker:ltr
 ```
 
-Open [http://localhost:8443](http://localhost:8443) in your browser.
+Open [http://localhost:8443](http://localhost:8443) in your browser and choose a
+user in the LightDM greeter.
 
 ### Using Docker Compose
 
@@ -99,17 +103,25 @@ services:
     image: ghcr.io/kartoza/qgis-desktop-docker:ltr
     ports:
       - "8443:8443"
+    cap_add:
+      - NET_ADMIN
     environment:
+      - QGIS_DESKTOP_AUTH_MODE=greeter
+      - QGIS_DESKTOP_USERS=user:password,user_1:password
       - VNC_RESOLUTION=1920x1080
     volumes:
-      - qgis-home:/home/user
-      # Optional: mount a local data directory
-      # - ./data:/home/user/data
+      - qgis-homes:/home
     restart: unless-stopped
 
 volumes:
-  qgis-home:
+  qgis-homes:
 ```
+
+The one `/home` volume contains separate `/home/<username>` directories. The
+greeter creates those accounts at startup, and Linux permissions keep their
+QGIS profiles and projects separate. Add users by changing
+`QGIS_DESKTOP_USERS`, or use a credentials file as described in [Multiple
+users](#multiple-users), then recreate the service.
 
 ## QGIS version
 
@@ -163,10 +175,16 @@ docker image inspect ghcr.io/kartoza/qgis-desktop-docker:ltr \
 
 ## Home persistence
 
-One user, one container. The home directory is a real local filesystem, and
-object storage holds the durable copy — restored before the desktop starts,
-saved on an interval and again on shutdown. Delete the container, start another
-against the same prefix, and the user's work is there.
+The named `qgis-homes` volume is the local persistent filesystem for all greeter
+users. Object-storage persistence is currently designed for one home per sync
+process, so do not enable it for the shared multi-user Compose deployment
+without assigning and syncing each user's home separately. The local volume
+survives container recreation; `docker compose down -v` deletes it.
+
+For a single-user container, object storage can hold the durable copy — restored
+before the desktop starts, saved on an interval and again on shutdown. Delete
+the container, start another against the same prefix, and that user's work is
+there.
 
 ```bash
 docker run --rm -p 8443:8443 --cap-add=NET_ADMIN \
@@ -208,14 +226,14 @@ Full details, including the Kubernetes shape, in
 | Variable | Default | Description |
 |----------|---------|-------------|
 | `VNC_PORT` | `8443` | Port for the KasmVNC web interface |
-| `QGIS_DESKTOP_PERSIST` | `0` | `1` restores and saves `/home/user` against object storage. See [Home persistence](docs/configuration/persistence.md). |
+| `QGIS_DESKTOP_PERSIST` | `0` | `1` restores and saves one configured home against object storage. See [Home persistence](docs/configuration/persistence.md). |
 | `QGIS_DESKTOP_AUTOSTART_QGIS` | `0` | `1` starts QGIS with the desktop session |
 | `QGIS_DESKTOP_AUTOSTART_QGIS_ARGS` | *(none)* | Arguments for that launch, e.g. `--project /home/user/projects/site.qgs` |
 | `QGIS_DESKTOP_QGIS_CHANNEL` | *(baked in)* | `ltr` or `latest` — which image you are running. Read-only; pick the image tag instead. |
 | `QGIS_DESKTOP_QGIS_VERSION` | *(baked in)* | The QGIS version inside the image. Read-only. |
 | `VNC_RESOLUTION` | `1280x720` | Initial desktop resolution (resizable in browser) |
 | `VNC_COL_DEPTH` | `24` | Color depth (16, 24, or 32) |
-| `VNC_PW` | `password` | VNC password (basic auth is disabled by default) |
+| `VNC_PW` | `password` | Password for the legacy single-user fallback; use `QGIS_DESKTOP_USERS` in greeter mode. |
 | `DISPLAY` | `:1` | X display number |
 
 ### What the prefixes mean
@@ -247,9 +265,9 @@ USB nodes under `/dev/bus/usb` before launch so that KasmVNC cannot register USB
 
 | Variable | Default | Xkasmvnc flag | Effect |
 |----------|---------|---------------|--------|
-| `KASM_ALLOW_CLIPBOARD_IN` | `0` | `-AcceptCutText` | Allow pasting from local machine into the container |
-| `KASM_ALLOW_CLIPBOARD_OUT` | `0` | `-SendCutText` | Allow copying from the container out to the local machine |
-| `KASM_ALLOW_PRIMARY_SELECTION` | `0` | `-SendPrimary` | Share X primary selection (middle-click paste) |
+| `KASM_ALLOW_CLIPBOARD_IN` | `0` | `-AcceptCutText 0` | Ignored; pasting into the remote desktop is always disabled |
+| `KASM_ALLOW_CLIPBOARD_OUT` | `0` | `-SendCutText 0` | Ignored; copying out of the remote desktop is always disabled |
+| `KASM_ALLOW_PRIMARY_SELECTION` | `0` | `-SendPrimary 0` | Ignored; X primary-selection paste is always disabled |
 | `KASM_CLIPBOARD_IN_MAX` | `0` | `-DLP_ClipAcceptMax` | Max bytes accepted per paste; `0` = unlimited |
 | `KASM_CLIPBOARD_OUT_MAX` | `0` | `-DLP_ClipSendMax` | Max bytes sent per copy; `0` = unlimited |
 | `KASM_CLIPBOARD_DELAY_MS` | `0` | `-DLP_ClipDelay` | Minimum ms between clipboard operations (anti-spam) |
@@ -260,31 +278,12 @@ USB nodes under `/dev/bus/usb` before launch so that KasmVNC cannot register USB
 
 ### Examples
 
-Block copy/paste both directions, watermark the desktop:
+Clipboard is always blocked. Optional DLP controls and a watermark can still be
+configured:
 
 ```bash
 docker run --rm -p 8443:8443 \
   -e KASM_WATERMARK_TEXT='${USER} %H:%M' \
-  ghcr.io/kartoza/qgis-desktop-docker:ltr
-```
-
-Allow paste in but block copy out (a common data-exfil control), with a 4 KB cap:
-
-```bash
-docker run --rm -p 8443:8443 \
-  -e KASM_ALLOW_CLIPBOARD_IN=1 \
-  -e KASM_CLIPBOARD_IN_MAX=4096 \
-  -e KASM_CLIPBOARD_MIME_TYPES=text/plain \
-  ghcr.io/kartoza/qgis-desktop-docker:ltr
-```
-
-Fully permissive (matches the KasmVNC upstream default posture):
-
-```bash
-docker run --rm -p 8443:8443 \
-  -e KASM_ALLOW_CLIPBOARD_IN=1 \
-  -e KASM_ALLOW_CLIPBOARD_OUT=1 \
-  -e KASM_ALLOW_PRIMARY_SELECTION=1 \
   ghcr.io/kartoza/qgis-desktop-docker:ltr
 ```
 
@@ -299,19 +298,85 @@ container's outbound network with `--network none`.
 ## Multiple users
 
 This image supports multiple real Linux users in the same container when you enable the
-LightDM greeter. Use `KASM_AUTH_MODE=greeter` and provide users via `KASM_USERS` or
-`KASM_USERS_FILE`:
+LightDM greeter. Use `QGIS_DESKTOP_AUTH_MODE=greeter` and provide users via
+`QGIS_DESKTOP_USERS` or `QGIS_DESKTOP_USERS_FILE`:
 
 ```bash
 docker run --rm -p 8443:8443 --cap-add=NET_ADMIN \
-  -e KASM_AUTH_MODE=greeter \
-  -e KASM_USERS='alice:hunter2,bob:correct-horse-battery-staple' \
+  -e QGIS_DESKTOP_AUTH_MODE=greeter \
+  -e QGIS_DESKTOP_USERS='alice:hunter2,bob:correct-horse-battery-staple' \
   ghcr.io/kartoza/qgis-desktop-docker:latest
 ```
 
 Then open http://localhost:8443 and sign in as `alice` or `bob`. Each user gets their own
 Linux account and `/home/<user>` directory. After finishing a session, choose **Log Out**
-in XFCE and the desktop returns to the LightDM login screen so the next user can sign in on the same browser tab without closing it.
+in XFCE, click **Connect** if KasmVNC shows its reconnect screen, and the LightDM login
+form appears for the next user on the same port.
+
+For Compose, mount one named volume at `/home`; the entrypoint creates a separate
+`/home/<user>` directory for every greeter account:
+
+```yaml
+services:
+  qgis-desktop:
+    environment:
+      - QGIS_DESKTOP_AUTH_MODE=greeter
+      - QGIS_DESKTOP_USERS=alice:password1,bob:password2
+    volumes:
+      - qgis-homes:/home
+
+volumes:
+  qgis-homes:
+```
+
+Each user can then connect from QGIS to the same PostGIS database with their own
+database credentials. Grant each database role access only to its assigned tables or
+schemas. The shared desktop container uses one port; users select their account at the
+greeter rather than receiving separate ports.
+
+### Add or remove users
+
+For a small deployment, edit the Compose environment list:
+
+```yaml
+environment:
+  - QGIS_DESKTOP_AUTH_MODE=greeter
+  - QGIS_DESKTOP_USERS=alice:password1,bob:password2,charlie:password3
+```
+
+Then recreate the service:
+
+```bash
+docker compose up -d --force-recreate qgis-desktop
+```
+
+To remove a user, remove that account from `QGIS_DESKTOP_USERS` and recreate the
+service. The account will no longer be accepted by the greeter, but its directory
+remains in the `qgis-homes` volume. Back up or remove that directory separately only
+after confirming the user's work is no longer needed.
+
+For production, keep passwords out of Compose. Create a local file with one
+`username:password` entry per line, set mode `0600`, and mount it:
+
+```text
+alice:password1
+bob:password2
+charlie:password3
+```
+
+```yaml
+services:
+  qgis-desktop:
+    environment:
+      - QGIS_DESKTOP_AUTH_MODE=greeter
+      - QGIS_DESKTOP_USERS_FILE=/run/secrets/qgis-users
+    volumes:
+      - qgis-homes:/home
+      - ./users.txt:/run/secrets/qgis-users:ro
+```
+
+Recreate the service after changing the file. Passwords are read at container
+startup; existing sessions are not forcibly logged out.
 
 This is the intended multi-user pattern for staff sharing one server. It is not one container per person; it is one hardened container with multiple distinct user accounts.
 
@@ -725,7 +790,7 @@ wins); `oidc` gets its accounts from the identity provider instead:
 The full `QGIS_DESKTOP_OIDC_*` table is in
 [docs/configuration/authentication.md](docs/configuration/authentication.md).
 
-**Basic (default), multi-user via file:**
+**Basic mode (optional, single-user):**
 
 ```bash
 cat > users <<'EOF'
@@ -738,13 +803,17 @@ docker run --rm -p 8443:8443 --cap-add=NET_ADMIN \
   ghcr.io/kartoza/qgis-desktop-docker:ltr
 ```
 
+For the recommended shared deployment, use greeter mode instead. It shows the
+in-desktop login form and supports separate simultaneous user sessions.
+
 **Greeter mode (in-desktop LightDM login form):**
 
 ```bash
 docker run --rm -p 8443:8443 --cap-add=NET_ADMIN \
   -e QGIS_DESKTOP_AUTH_MODE=greeter \
+  -e QGIS_DESKTOP_USERS='user:password,user_1:password' \
   ghcr.io/kartoza/qgis-desktop-docker:ltr
-# Log in as user / password. Wrong password re-prompts in place —
+# Log in as user or user_1. Wrong password re-prompts in place —
 # no browser tab to close, no cache to clear.
 ```
 

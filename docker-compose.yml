@@ -1,20 +1,29 @@
+# Shared defaults keep the deployment configuration in one place.
+x-common-qgis-desktop: &default-qgis-desktop
+  image: ghcr.io/kartoza/qgis-desktop-docker:ltr
+  cap_add:
+    - NET_ADMIN
+  restart: unless-stopped
+
 services:
   qgis-desktop:
-    image: ghcr.io/kartoza/qgis-desktop-docker:ltr
+    <<: *default-qgis-desktop
     container_name: qgis-desktop
     ports:
       - "8443:8443"
     # Required so the entrypoint can install nftables egress-lockdown rules.
     # If you drop this cap, you MUST also set QGIS_DESKTOP_EGRESS_LOCKDOWN=0 below or
     # the container will refuse to start.
-    cap_add:
-      - NET_ADMIN
     environment:
       - VNC_USER=user
       - VNC_PW=password
       - VNC_RESOLUTION=1920x1080
       - VNC_COL_DEPTH=24
       - VNC_PORT=8443
+      - QGIS_DESKTOP_AUTH_MODE=greeter
+      # One container, one greeter, and one account per staff member. Use a
+      # mounted QGIS_DESKTOP_USERS_FILE instead of inline passwords in production.
+      - QGIS_DESKTOP_USERS=user:password,user_1:password
       # --- Authentication ---------------------------------------------------
       # Mode selector (default: basic).
       #   basic   — HTTP Basic Auth on the web endpoint (browser dialog).
@@ -48,11 +57,10 @@ services:
       # - QGIS_DESKTOP_OIDC_ALLOWED_GROUPS=/gis-users
       # Give each SSO user their own Linux session inside the container.
       # - QGIS_DESKTOP_OIDC_INNER_MODE=greeter
-      # --- Home persistence (one user, one container) -----------------------
-      # Restores /home/user from object storage before the desktop starts, saves
-      # it on an interval and again on shutdown. It is a sync, not a mount: QGIS
-      # profiles and GeoPackages are SQLite, which object-storage FUSE drivers
-      # corrupt. See docs/configuration/persistence.md.
+      # --- Home persistence (one home per persistence process) ---------------
+      # The named volume below persists all greeter homes locally. The optional
+      # object-storage sync currently targets one home at a time; configure it
+      # only with QGIS_DESKTOP_PERSIST_HOME for a dedicated single-user setup.
       # - QGIS_DESKTOP_PERSIST=1
       # - QGIS_DESKTOP_PERSIST_ENDPOINT=https://fsn1.your-objectstorage.com
       # - QGIS_DESKTOP_PERSIST_BUCKET=qgis-homes
@@ -98,30 +106,11 @@ services:
       # - QGIS_DESKTOP_EGRESS_ALLOW=db,postgres.internal,10.0.0.0/24
       # - QGIS_DESKTOP_EGRESS_LOCKDOWN=0
     volumes:
-      # Persist the user's home directory (QGIS projects, settings, plugins)
-      - qgis-home:/home/user
+      # One local volume contains separate /home/<username> directories. Linux
+      # ownership and 0700 permissions keep users' homes isolated.
+      - qgis-homes:/home
       # Optional: mount a local data directory into the container
-      # - ./data:/home/user/data
-
-  # Second, fully independent instance for another staff member. Same image,
-  # own container, own port, own volume -- required for a second person to
-  # work at the same time as qgis-desktop above. Copy this block (bumping
-  # the port and volume name) for each additional simultaneous user.
-  qgis-desktop-user:
-    <<: *default-qgis-desktop
-    container_name: qgis-desktop-user
-    ports:
-      - "8444:8443"
-    environment:
-      <<: *default-qgis-env
-      VNC_USER: user_1
-      VNC_PW: password
-    volumes:
-      # Persist the user's home directory (QGIS projects, settings, plugins)
-      - qgis-home-user:/home/user
-      # Optional: mount a local data directory into the container
-      # - ./data-user:/home/user/data
+      # - ./data:/home/shared-data
 
 volumes:
-  qgis-home:
-  qgis-home-user:
+  qgis-homes:
