@@ -123,6 +123,50 @@ QGIS profiles and projects separate. Add users by changing
 `QGIS_DESKTOP_USERS`, or use a credentials file as described in [Multiple
 users](#multiple-users), then recreate the service.
 
+## Connect from another computer on the LAN
+
+The Compose configuration publishes KasmVNC on host port `8443` on all host
+interfaces. A computer on the same LAN connects to the Docker host's LAN
+address, not to `localhost`:
+
+```text
+http://<docker-host-ip>:8443
+```
+
+Find the Docker host's address on Linux with:
+
+```bash
+hostname -I
+```
+
+Use the address on the same LAN as the client, for example
+`http://192.168.1.50:8443`. On Windows or Docker Desktop, use the host
+computer's IPv4 address from `ipconfig`.
+
+The client and Docker host must be able to reach TCP port `8443`. If the host
+uses UFW, allow only the trusted LAN subnet rather than opening the port to
+everyone:
+
+```bash
+sudo ufw allow from 192.168.1.0/24 to any port 8443 proto tcp
+```
+
+Replace `192.168.1.0/24` with the actual subnet. Confirm the published port
+from the host with:
+
+```bash
+docker compose ps
+```
+
+Then open the LAN URL in the other computer's browser and select a user in the
+LightDM greeter. All users share the same URL and port; their separate Linux
+accounts and home directories are selected at login.
+
+This Compose example uses plain HTTP. Keep port `8443` restricted to a trusted
+LAN, or put the service behind an HTTPS reverse proxy before allowing access
+from an untrusted network or the internet. Do not forward `8443` directly from
+the router to the public internet.
+
 ## QGIS version
 
 Two images are built from the same source. The only difference is which QGIS
